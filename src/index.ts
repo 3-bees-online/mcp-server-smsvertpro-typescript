@@ -80,13 +80,16 @@ async function callApi(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), API_TIMEOUT);
 
-    const response = await fetch(API_URL, {
+    const { request: endpoint, ...body } = payload as { request?: string } & Record<string, unknown>;
+    const url = API_URL.replace(/\/$/, "") + "/" + (endpoint ?? "");
+
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiToken}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
 
