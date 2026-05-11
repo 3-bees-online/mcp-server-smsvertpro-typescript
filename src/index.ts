@@ -444,6 +444,87 @@ To cancel a specific SMS, also provide sms_id along with campaign_id.`,
   }
 );
 
+// ─── Tool: count_sms_parts ───────────────────────────────────────
+
+const GSM7_CHARS = new Set<string>([
+  "@", "£", "$", "¥", "è", "é", "ù", "ì", "ò", "Ç", "\n", "Ø", "ø", "\r", "Å", "å",
+  "Δ", "_", "Φ", "Γ", "Λ", "Ω", "Π", "Ψ", "Σ", "Θ", "Ξ", "\x1B", "Æ", "æ", "ß", "É",
+  " ", "!", "\"", "#", "¤", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ":", ";", "<", "=", ">", "?",
+  "¡", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O",
+  "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "Ä", "Ö", "Ñ", "Ü", "§",
+  "¿", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o",
+  "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "ä", "ö", "ñ", "ü", "à",
+  "\f", "^", "{", "}", "\\", "[", "~", "]", "|", "€",
+]);
+
+// GSM-7 extension chars: each one costs 2 units (escape \x1B + the char).
+const GSM7_EXT = new Set<string>(["\f", "^", "{", "}", "\\", "[", "~", "]", "|", "€"]);
+
+function isGsm7(message: string): boolean {
+  for (const ch of message) {
+    if (!GSM7_CHARS.has(ch)) return false;
+  }
+  return true;
+}
+
+function gsm7Length(message: string): number {
+  // Effective billable GSM-7 length: extension chars count as 2.
+  let n = 0;
+  for (const ch of message) {
+    n += GSM7_EXT.has(ch) ? 2 : 1;
+  }
+  return n;
+}
+
+function countSmsParts(message: string): number {
+  const len = gsm7Length(message);
+  if (len <= 160) return 1;
+  return Math.ceil(len / 153);
+}
+
+server.tool(
+  "count_sms_parts",
+  `Compute locally how many SMS parts a message will consume. 100% local, sends nothing, costs no credits.
+Helps the AI agent estimate the cost of a campaign before calling send_sms: 1 SMS = 160 GSM-7 chars (153 if concatenated).
+By default, SMS Vert Pro only sends GSM-7 — a message containing emojis or non-GSM chars (â, ê, î, ô, û, lowercase ç, ï, ë, etc.) will be REJECTED at send time (EMOJI_NOT_ALLOWED). Unicode support is available on demand from SMS Vert Pro support.`,
+  {
+    message: z.string().describe("The SMS text to analyze."),
+  },
+  async ({ message }) => {
+    if (!message) {
+      return { content: [{ type: "text", text: "Empty message: 0 parts, 0 chars." }] };
+    }
+    const chars = [...message].length;
+    if (!isGsm7(message)) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `WILL BE REJECTED: the message contains non-GSM-7 characters. SMS Vert Pro will reject the send with 'EMOJI_NOT_ALLOWED'.\n\nCharacters: ${chars}\n\nIncompatible characters to remove or replace: emojis, circumflex accents (â ê î ô û), lowercase ç (use 'c'), ï, ë, ÿ. GSM-7 accents accepted: é è à ù É Ç (uppercase).\n\nRework the message without these characters then call count_sms_parts again. (Unicode support can be enabled on demand by SMS Vert Pro support.)`,
+          },
+        ],
+      };
+    }
+    const billingLength = gsm7Length(message);
+    const parts = countSmsParts(message);
+    const perPart = parts === 1 ? 160 : 153;
+    const extraCount = billingLength - chars;
+    const extNote =
+      extraCount > 0
+        ? `\nBillable length: ${billingLength} GSM-7 units (${extraCount} extension char(s) like € { } [ ] | ~ ^ \\ count as 2)`
+        : "";
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Encoding: GSM-7 (compatible with SMS Vert Pro)\nTyped characters: ${chars}${extNote}\nParts (SMS): ${parts}\nCapacity per part: ${perPart} chars\n\nCost for 1 recipient: ${parts} credit(s). For a campaign, multiply by the number of recipients.`,
+        },
+      ],
+    };
+  }
+);
+
 // ─── Start ───────────────────────────────────────────────────────
 
 async function main() {
