@@ -1,7 +1,7 @@
 {
   "name": "@3-bees-online/mcp-server-smsvertpro",
-  "version": "1.0.2",
-  "description": "MCP server to send professional SMS via SMS Vert Pro — 9 tools including OTP, delivery reports, scheduled SMS with cancellation",
+  "version": "1.0.3",
+  "description": "MCP server to send professional SMS via SMS Vert Pro — 10 tools including OTP, delivery reports, SMS part counting, scheduled SMS with cancellation",
   "main": "dist/index.js",
   "bin": {
     "mcp-server-smsvertpro": "dist/index.js"

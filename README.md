@@ -4,11 +4,11 @@
 
 # SMS Vert Pro — MCP Server (TypeScript)
 
-MCP server in TypeScript to send professional SMS via [SMS Vert Pro](https://www.smsvertpro.com) from any AI agent: Claude, ChatGPT, Cursor, Windsurf, etc.
+MCP server in TypeScript to send professional SMS via [SMS Vert Pro](https://www.smsvertpro.com) from an MCP client: Claude Desktop, Claude Code, Cursor, Windsurf, etc.
 
-> Also available in [Python](https://github.com/3-bees-online/mcp-server-smsvertpro-python) and [PHP](https://github.com/3-bees-online/mcp-server-smsvertpro-php)
+> Also available in [Python](https://github.com/3-bees-online/mcp-server-smsvertpro-python) and [PHP](https://github.com/3-bees-online/mcp-server-smsvertpro-php). A hosted version needs no installation: [https://www.smsvertpro.com/mcp/](https://www.smsvertpro.com/serveur-mcp-sms-heberge.php).
 
-## Quick Start (30 seconds)
+## Quick Start
 
 ```bash
 SMSVERTPRO_API_TOKEN=your_token npx @3-bees-online/mcp-server-smsvertpro
@@ -20,7 +20,7 @@ That's it. No git clone, no build step.
 
 1. **Node.js 18+**
 2. **A SMS Vert Pro account** — [free signup](https://www.smsvertpro.com/espace-client/?type=1) (10 free SMS)
-3. **An API Bearer token** — generate it from your account
+3. **An API Bearer token** — generate it in the [API documentation](https://www.smsvertpro.com/api/doc-v2.php) once logged in to your account, or with the `generate_token` request
 
 ## Configuration
 
@@ -45,26 +45,27 @@ Add to your `claude_desktop_config.json`:
 ### Claude Code (CLI)
 
 ```bash
-claude mcp add smsvertpro -- npx @3-bees-online/mcp-server-smsvertpro
+claude mcp add smsvertpro -e SMSVERTPRO_API_TOKEN=your_api_token -- npx @3-bees-online/mcp-server-smsvertpro
 ```
 
 ### Cursor / Windsurf
 
 Add the MCP configuration in your editor settings, pointing to `npx @3-bees-online/mcp-server-smsvertpro` with the `SMSVERTPRO_API_TOKEN` environment variable.
 
-## Available Tools (9)
+## Available Tools (10)
 
 | Tool | Description |
 |---|---|
-| `send_sms` | Send an SMS (immediate or scheduled) |
+| `send_sms` | Send an SMS, immediate or scheduled (`delay`); a scheduled send stays cancellable |
 | `check_credits` | Check SMS credit balance |
 | `get_delivery_report` | Delivery report for a campaign |
 | `get_responses` | SMS replies received (2-way SMS) |
-| `verify_number` | Verify phone number format |
+| `verify_number` | Check the format of the numbers in a contact list |
 | `get_blacklist` | Unsubscribe list (STOP) |
-| `generate_otp` | Send an OTP code via SMS |
-| `verify_otp` | Verify an OTP code |
-| `cancel_sms` | Cancel a scheduled SMS or campaign |
+| `generate_otp` | Send a 6-digit OTP code, valid for 5 minutes |
+| `verify_otp` | Verify an OTP code (OTP_TRUE, OTP_FALSE with remaining attempts, OTP_VERIFIED for a code already used) |
+| `cancel_sms` | Cancel a scheduled SMS or campaign that has not left yet |
+| `count_sms_parts` | Count the SMS parts of a text as the API will send it (accents converted), without sending anything |
 
 ## Usage Examples
 
@@ -74,7 +75,7 @@ Once the MCP server is connected, simply ask your AI agent:
 - *"How many SMS credits do I have left?"*
 - *"Check if the SMS from campaign 12345 was delivered"*
 - *"Send an OTP code to 33698765432 to confirm the signup"*
-- *"Cancel campaign camp_334_1234"*
+- *"Cancel the SMS you scheduled for tonight"*
 
 The AI agent will automatically use the right tools with the right parameters.
 
@@ -90,7 +91,7 @@ Phone numbers must be in **international format without `+`**:
 - Input validation (phone numbers, sender, OTP codes, dates)
 - Your API token stays on your machine, never shared with the AI agent
 - The server only communicates with `https://www.smsvertpro.com/api/v2/`
-- For marketing SMS, add `STOP 36173` at the end of the message (legal requirement)
+- A commercial SMS must end with `STOP 36173` (legal requirement). On the marketing route it is added if missing; better write it yourself so the length is right
 
 ## Local Development
 
@@ -105,7 +106,7 @@ SMSVERTPRO_API_TOKEN=your_token npm start
 ## Links
 
 - [SMS Vert Pro](https://www.smsvertpro.com)
-- [API V2 Documentation](https://www.smsvertpro.com/api-smsvertpro/)
+- [API V2 Documentation](https://www.smsvertpro.com/api/doc-v2.php)
 - [AI Integration Guide](https://www.smsvertpro.com/integration-ia/)
 - [Pricing](https://www.smsvertpro.com/tarifs/)
 - [Python version](https://github.com/3-bees-online/mcp-server-smsvertpro-python)

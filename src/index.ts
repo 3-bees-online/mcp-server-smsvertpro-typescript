@@ -112,7 +112,7 @@ async function callApi(
 
 const server = new McpServer({
   name: "smsvertpro",
-  version: "1.0.0",
+  version: "1.0.3",
 });
 
 // ─── Tool: send_sms ──────────────────────────────────────────────
@@ -121,9 +121,10 @@ server.tool(
   "send_sms",
   `Send an SMS to one or more recipients via SMS Vert Pro.
 Phone numbers must be in international format without '+' (e.g. 33612345678).
-Message is limited to 160 chars for 1 SMS (or 306 for 2 concatenated).
-IMPORTANT: for marketing routes, add 'STOP 36173' at the end (legal requirement).
-This is NOT added automatically by the API.`,
+One SMS holds 160 chars; longer messages are split into 153-char parts, each billed (count_sms_parts gives the exact count).
+Before sending to more than 10 numbers, show the user the text, the number of recipients and the cost, then wait for their approval.
+IMPORTANT: a commercial SMS must end with 'STOP 36173' (legal requirement). On the marketing route it is added if missing; better write it yourself so the length is right.
+A scheduled send (delay) stays cancellable with cancel_sms until its time.`,
   {
     to: z.array(z.string()).describe("List of recipient phone numbers (e.g. ['33612345678'])"),
     message: z.string().describe("SMS text content"),
@@ -300,7 +301,7 @@ server.tool(
 
 server.tool(
   "generate_otp",
-  "Generate and send a One-Time Password (OTP) via SMS for two-factor authentication.",
+  "Generate a 6-digit code and send it by SMS for two-factor authentication. The code is valid for 5 minutes; only one pending code per number (otherwise OTP_ALREADY_EXIST). The send counts as one SMS. Next step: ask the user for the code, then call verify_otp with the same number.",
   {
     to: z.string().describe("Recipient phone number in international format (e.g. '33612345678')"),
     sender: z.string().describe("Sender name"),
@@ -317,7 +318,8 @@ server.tool(
 
     const result = await callApi({ request: "generate_otp", gsm: to, sender });
 
-    if (result.status === "OTP_SENT") {
+    // API response: status OK and result OTP_SENT
+    if (result.status === "OK" && result.result === "OTP_SENT") {
       return {
         content: [
           {
@@ -335,7 +337,7 @@ server.tool(
 
 server.tool(
   "verify_otp",
-  "Verify an OTP code entered by the user.",
+  "Verify the OTP code entered by the user. Results: OTP_TRUE (correct code, user authenticated), OTP_FALSE (wrong or expired code, with the remaining attempts), OTP_VERIFIED (code already validated before: do not accept it a second time). The code is cancelled after 5 wrong attempts; then call generate_otp again. Costs no credits.",
   {
     to: z.string().describe("Recipient phone number used during generation"),
     code: z.string().describe("The OTP code entered by the user"),
@@ -358,19 +360,35 @@ server.tool(
 
     const result = await callApi({ request: "verify_otp", gsm: to, code: trimmedCode });
 
+    // API responses: status OK + result OTP_TRUE (correct) or OTP_VERIFIED (already used),
+    // status OTP_FALSE (wrong or expired, with remaining_attempts while the code is pending)
     const status = result.status as string;
-    if (status === "OK" || status === "OTP_TRUE") {
+    const verdict = result.result as string | undefined;
+    if (status === "OK" && verdict === "OTP_TRUE") {
       return { content: [{ type: "text", text: "OTP code valid. Identity confirmed." }] };
     }
-    if (status === "OTP_VERIFIED") {
+    if (status === "OK" && verdict === "OTP_VERIFIED") {
       return {
         content: [
-          { type: "text", text: `This OTP code was already verified on ${result.verified_at ?? "?"}.` },
+          {
+            type: "text",
+            text: `OTP code REJECTED: this code was already validated on ${result.verified_at ?? "?"} and cannot be reused. Call generate_otp to send a new one.`,
+          },
         ],
       };
     }
+    if (status === "OTP_FALSE") {
+      const remaining = result.remaining_attempts;
+      let text = "OTP code invalid or expired.";
+      if (typeof remaining === "number") {
+        text = remaining > 0
+          ? `OTP code invalid. Remaining attempts: ${remaining}.`
+          : "OTP code invalid. No attempts left: the code is cancelled, call generate_otp to send a new one.";
+      }
+      return { content: [{ type: "text", text }] };
+    }
     return {
-      content: [{ type: "text", text: `OTP code invalid or expired. Status: ${status}` }],
+      content: [{ type: "text", text: `OTP error: ${status ?? "Unknown"}` }],
     };
   }
 );
@@ -379,8 +397,8 @@ server.tool(
 
 server.tool(
   "cancel_sms",
-  `Cancel a scheduled SMS or an entire campaign.
-Only pending SMS (scheduled) can be cancelled. Credits are automatically refunded.
+  `Cancel a scheduled SMS or an entire campaign that has not left yet.
+Only pending scheduled SMS can be cancelled. Credits are automatically refunded.
 IMPORTANT: campaign_id is ALWAYS required (returned by send_sms).
 To cancel a specific SMS, also provide sms_id along with campaign_id.`,
   {
@@ -446,48 +464,92 @@ To cancel a specific SMS, also provide sms_id along with campaign_id.`,
 
 // ─── Tool: count_sms_parts ───────────────────────────────────────
 
-const GSM7_CHARS = new Set<string>([
-  "@", "£", "$", "¥", "è", "é", "ù", "ì", "ò", "Ç", "\n", "Ø", "ø", "\r", "Å", "å",
-  "Δ", "_", "Φ", "Γ", "Λ", "Ω", "Π", "Ψ", "Σ", "Θ", "Ξ", "\x1B", "Æ", "æ", "ß", "É",
-  " ", "!", "\"", "#", "¤", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/",
-  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ":", ";", "<", "=", ">", "?",
-  "¡", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O",
-  "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "Ä", "Ö", "Ñ", "Ü", "§",
-  "¿", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o",
-  "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "ä", "ö", "ñ", "ü", "à",
-  "\f", "^", "{", "}", "\\", "[", "~", "]", "|", "€",
+// The SMS Vert Pro API converts characters outside the SMS alphabet before sending
+// (accents, euro sign, typographic punctuation) and only rejects emojis. These helpers
+// reproduce its conversion and counting to announce the number of billed SMS.
+
+const EMOJI_RANGES: Array<[number, number]> = [
+  [0x1f600, 0x1f64f], [0x1f300, 0x1f5ff], [0x1f680, 0x1f6ff], [0x1f700, 0x1f77f],
+  [0x1f780, 0x1f7ff], [0x2600, 0x26ff], [0x2700, 0x27bf], [0x1f900, 0x1f9ff],
+  [0x1fa70, 0x1faff], [0x1f1e6, 0x1f1ff],
+];
+
+// Typographic punctuation turned into plain characters (code points)
+const PUNCTUATION: Record<string, string> = Object.fromEntries([
+  [0x2018, "'"], [0x2019, "'"], [0x201a, "'"], [0x201b, "'"],
+  [0x201c, '"'], [0x201d, '"'], [0x201e, '"'], [0x201f, '"'],
+  [0x2013, "-"], [0x2014, "-"], [0x2015, "-"], [0x2026, "..."],
+  [0x00a0, " "], [0x00ab, "<<"], [0x00bb, ">>"], [0x00bd, " 1/2 "], [0x00bc, " 1/4 "], [0x00be, " 3/4 "],
+].map(([code, value]) => [String.fromCodePoint(code as number), value as string]));
+
+const REPLACEMENTS: Record<string, string> = {
+  "Â": "A", "Ã": "A", "Å": "A", "Ç": "C", "Ê": "E", "Ë": "E", "Ì": "I", "Í": "I",
+  "Î": "I", "Ï": "I", "Ò": "O", "Ó": "O", "Ô": "O", "Õ": "O", "Ù": "U", "Ú": "U",
+  "Û": "U", "Ý": "Y", "â": "a", "ã": "a", "ç": "c", "ê": "e", "ë": "e", "ì": "i",
+  "í": "i", "î": "i", "ï": "i", "ð": "o", "ò": "o", "ó": "o", "ô": "o", "õ": "o",
+  "ù": "u", "ú": "u", "û": "u", "ý": "y", "ÿ": "y", "€": "E", "¨": " ", "^": " ",
+  "~": " ", "œ": "oe", "Œ": "OE",
+};
+
+const SMS_ALPHABET = new Set<string>([
+  ..."@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?",
+  ..."¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà\f{}\\[]|",
 ]);
 
-// GSM-7 extension chars: each one costs 2 units (escape \x1B + the char).
-const GSM7_EXT = new Set<string>(["\f", "^", "{", "}", "\\", "[", "~", "]", "|", "€"]);
+// { } [ ] | \ take 2 positions and are never split between two parts
+const DOUBLES = new Set<string>(["{", "}", "\\", "[", "]", "|"]);
 
-function isGsm7(message: string): boolean {
+function containsEmoji(message: string): boolean {
   for (const ch of message) {
-    if (!GSM7_CHARS.has(ch)) return false;
+    const code = ch.codePointAt(0) ?? 0;
+    if (EMOJI_RANGES.some(([start, end]) => code >= start && code <= end)) return true;
   }
-  return true;
+  return false;
 }
 
-function gsm7Length(message: string): number {
-  // Effective billable GSM-7 length: extension chars count as 2.
-  let n = 0;
-  for (const ch of message) {
-    n += GSM7_EXT.has(ch) ? 2 : 1;
+function sentText(message: string): string {
+  let out = "";
+  for (const original of message) {
+    const ch = REPLACEMENTS[PUNCTUATION[original] ?? original] ?? (PUNCTUATION[original] ?? original);
+    for (const c of ch) {
+      if (SMS_ALPHABET.has(c)) {
+        out += c;
+        continue;
+      }
+      // Close to the API transliteration (iconv): drop accents, keep plain ASCII
+      const ascii = c.normalize("NFKD").replace(/[^\x20-\x7e]/g, "");
+      out += ascii.replace(/['`~^"]/g, "");
+    }
   }
-  return n;
+  return out;
 }
 
-function countSmsParts(message: string): number {
-  const len = gsm7Length(message);
-  if (len <= 160) return 1;
-  return Math.ceil(len / 153);
+function positions(text: string): number[] {
+  return [...text.replace(/\r\n|\r/g, "\n")].map((c) => (DOUBLES.has(c) ? 2 : 1));
+}
+
+function countSmsParts(text: string): number {
+  const pos = positions(text);
+  const total = pos.reduce((a, b) => a + b, 0);
+  if (total === 0) return 0;
+  if (total <= 160) return 1;
+  let parts = 1;
+  let part = 0;
+  for (const p of pos) {
+    if (part + p > 153) {
+      parts++;
+      part = 0;
+    }
+    part += p;
+  }
+  return parts;
 }
 
 server.tool(
   "count_sms_parts",
-  `Compute locally how many SMS parts a message will consume. 100% local, sends nothing, costs no credits.
-Helps the AI agent estimate the cost of a campaign before calling send_sms: 1 SMS = 160 GSM-7 chars (153 if concatenated).
-By default, SMS Vert Pro only sends GSM-7 — a message containing emojis or non-GSM chars (â, ê, î, ô, û, lowercase ç, ï, ë, etc.) will be REJECTED at send time (EMOJI_NOT_ALLOWED). Unicode support is available on demand from SMS Vert Pro support.`,
+  `Compute locally how many SMS parts a message will consume, on the text as the API will send it. Sends nothing, costs no credits.
+1 SMS = 160 chars (153 per part beyond); { } [ ] | \\ count as 2. Characters outside the SMS alphabet are converted at send time (â ê î ô û ç ë ï lose their accent, € becomes E, œ becomes oe): the converted text is returned.
+Only emojis are rejected (EMOJI_NOT_ALLOWED), unless the option is enabled on demand by SMS Vert Pro support.`,
   {
     message: z.string().describe("The SMS text to analyze."),
   },
@@ -496,29 +558,40 @@ By default, SMS Vert Pro only sends GSM-7 — a message containing emojis or non
       return { content: [{ type: "text", text: "Empty message: 0 parts, 0 chars." }] };
     }
     const chars = [...message].length;
-    if (!isGsm7(message)) {
+    if (containsEmoji(message)) {
       return {
         content: [
           {
             type: "text",
-            text: `WILL BE REJECTED: the message contains non-GSM-7 characters. SMS Vert Pro will reject the send with 'EMOJI_NOT_ALLOWED'.\n\nCharacters: ${chars}\n\nIncompatible characters to remove or replace: emojis, circumflex accents (â ê î ô û), lowercase ç (use 'c'), ï, ë, ÿ. GSM-7 accents accepted: é è à ù É Ç (uppercase).\n\nRework the message without these characters then call count_sms_parts again. (Unicode support can be enabled on demand by SMS Vert Pro support.)`,
+            text: `WILL BE REJECTED: the message contains emojis. SMS Vert Pro rejects them by default ('EMOJI_NOT_ALLOWED').\n\nTyped characters: ${chars}\n\nRemove the emojis then call count_sms_parts again. The emoji option can be enabled on demand by SMS Vert Pro support.`,
           },
         ],
       };
     }
-    const billingLength = gsm7Length(message);
-    const parts = countSmsParts(message);
-    const perPart = parts === 1 ? 160 : 153;
-    const extraCount = billingLength - chars;
-    const extNote =
-      extraCount > 0
-        ? `\nBillable length: ${billingLength} GSM-7 units (${extraCount} extension char(s) like € { } [ ] | ~ ^ \\ count as 2)`
-        : "";
+    const sent = sentText(message);
+    if (!sent.trim()) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: "CANNOT BE SENT: none of these characters exists in the SMS alphabet. They would be removed at send time and the SMS would be empty. Rewrite the message in Latin characters.",
+          },
+        ],
+      };
+    }
+    const billingLength = positions(sent).reduce((a, b) => a + b, 0);
+    const parts = countSmsParts(sent);
+    const perPart = parts <= 1 ? 160 : 153;
+    let notes = "";
+    if (sent !== message) notes += `\nSent text (characters outside the SMS alphabet converted automatically): ${sent}`;
+    if (billingLength !== [...sent.replace(/\r\n|\r/g, "\n")].length) {
+      notes += `\nBillable length: ${billingLength} positions ({ } [ ] | \\ count as 2)`;
+    }
     return {
       content: [
         {
           type: "text",
-          text: `Encoding: GSM-7 (compatible with SMS Vert Pro)\nTyped characters: ${chars}${extNote}\nParts (SMS): ${parts}\nCapacity per part: ${perPart} chars\n\nCost for 1 recipient: ${parts} credit(s). For a campaign, multiply by the number of recipients.`,
+          text: `Encoding: SMS alphabet (GSM-7)\nTyped characters: ${chars}${notes}\nParts (SMS): ${parts}\nCapacity per part: ${perPart} chars\n\nCost for 1 recipient in France: ${parts} credit(s). For a campaign, multiply by the number of recipients.`,
         },
       ],
     };
