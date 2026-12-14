@@ -47,7 +47,7 @@ function validatePhone(number: string): string {
   const cleaned = number.trim().replace(/^\+/, "");
   if (!PHONE_REGEX.test(cleaned)) {
     throw new Error(
-      `Invalid phone number: '${number}'. Expected: 10-15 digits without '+' (e.g. 33612345678)`
+      `Invalid phone number: '${number}'. Expected: 10-15 digits without '+' (e.g. 33639981234)`
     );
   }
   return cleaned;
@@ -112,7 +112,7 @@ async function callApi(
 
 const server = new McpServer({
   name: "smsvertpro",
-  version: "1.0.3",
+  version: "1.0.4",
 });
 
 // ─── Tool: send_sms ──────────────────────────────────────────────
@@ -120,13 +120,13 @@ const server = new McpServer({
 server.tool(
   "send_sms",
   `Send an SMS to one or more recipients via SMS Vert Pro.
-Phone numbers must be in international format without '+' (e.g. 33612345678).
+Phone numbers must be in international format without '+' (e.g. 33639981234).
 One SMS holds 160 chars; longer messages are split into 153-char parts, each billed (count_sms_parts gives the exact count).
 Before sending to more than 10 numbers, show the user the text, the number of recipients and the cost, then wait for their approval.
 IMPORTANT: a commercial SMS must end with 'STOP 36173' (legal requirement). On the marketing route it is added if missing; better write it yourself so the length is right.
 A scheduled send (delay) stays cancellable with cancel_sms until its time.`,
   {
-    to: z.array(z.string()).describe("List of recipient phone numbers (e.g. ['33612345678'])"),
+    to: z.array(z.string()).describe("List of recipient phone numbers (e.g. ['33639981234'])"),
     message: z.string().describe("SMS text content"),
     sender: z.string().describe("Sender name (max 11 alphanumeric chars)"),
     delay: z
@@ -303,7 +303,7 @@ server.tool(
   "generate_otp",
   "Generate a 6-digit code and send it by SMS for two-factor authentication. The code is valid for 5 minutes; only one pending code per number (otherwise OTP_ALREADY_EXIST). The send counts as one SMS. Next step: ask the user for the code, then call verify_otp with the same number.",
   {
-    to: z.string().describe("Recipient phone number in international format (e.g. '33612345678')"),
+    to: z.string().describe("Recipient phone number in international format (e.g. '33639981234')"),
     sender: z.string().describe("Sender name"),
   },
   async ({ to, sender }) => {

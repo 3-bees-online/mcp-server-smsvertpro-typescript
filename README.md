@@ -71,10 +71,10 @@ Add the MCP configuration in your editor settings, pointing to `npx @3-bees-onli
 
 Once the MCP server is connected, simply ask your AI agent:
 
-- *"Send an SMS to 33612345678 to announce our spring sale -20%"*
+- *"Send an SMS to 33639981234 to announce our spring sale -20%"*
 - *"How many SMS credits do I have left?"*
 - *"Check if the SMS from campaign 12345 was delivered"*
-- *"Send an OTP code to 33698765432 to confirm the signup"*
+- *"Send an OTP code to 33639985678 to confirm the signup"*
 - *"Cancel the SMS you scheduled for tonight"*
 
 The AI agent will automatically use the right tools with the right parameters.
@@ -82,7 +82,7 @@ The AI agent will automatically use the right tools with the right parameters.
 ## Phone Number Format
 
 Phone numbers must be in **international format without `+`**:
-- France: `33612345678` (not `0612345678`, not `+33612345678`)
+- France: `33639981234` (not `0639981234`, not `+33639981234`)
 - Belgium: `32470123456`
 - Switzerland: `41791234567`
 
